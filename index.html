@@ -344,8 +344,58 @@ kbd{font:inherit; font-size:.66rem; font-weight:700; margin-left:7px; padding:0 
   .quick{flex-wrap:nowrap; gap:5px}
   .quick input[type=range]{flex:1 1 50px}
   .quick .chipb{padding:7px 9px; flex:0 0 auto}
+  /* 블랙잭 베팅 칩 단추도 한 줄 안에 들어오게 작게 */
+  .acts .betchip{width:36px; height:36px; flex:0 0 auto}
+  .acts .betchip .col{zoom:.9}
+  .acts{flex-wrap:nowrap; align-items:center}
+  .acts .chipb{padding:8px 10px}
   .amt{min-width:0; font-size:1.1rem}
   .seatopen{padding:6px 8px; font-size:.68rem}
+
+  /* ── 한 화면 맞춤: 머리줄은 한 줄로, 상대 자리는 작은 명패로 ── */
+  .wrap{padding-block:6px 0; gap:6px}
+  header{flex-wrap:nowrap; gap:6px; padding-bottom:5px}
+  header h1{display:none}
+  .tabs{padding:2px}
+  .tabs button{padding:6px 12px; font-size:.8rem}
+  .meta{gap:10px; flex-wrap:nowrap}
+  #lab1{display:none}
+  .meta div{letter-spacing:.02em}
+  .meta b{font-size:.86rem}
+  .sndb{padding:7px 9px}
+  .sndb .sndt{display:none}
+  .dealer{margin-bottom:-6px}
+  .dbox{padding:3px 10px}
+  .dbox .ava{width:26px; height:26px}
+  .rail{padding:7px; margin-bottom:0}
+  .felt{gap:6px; padding:12px 6px 6px}
+  .arc{row-gap:14px; column-gap:5px}
+  /* 상대 자리: 명패 한 줄 + 아래에 베팅 칩·말풍선 한 줄, 뒷면 카드는 명패 모서리에 작게 */
+  .pod:not(.s0){position:relative!important; inset:auto!important; display:grid; grid-template-columns:auto auto;
+    justify-content:center; align-items:center; column-gap:4px; row-gap:3px}
+  .pod:not(.s0) > .who, .pod:not(.s0) > .hands, .pod:not(.s0) > .seatopen{grid-column:1/-1}
+  .pod:not(.s0) > .who{flex-direction:row; align-items:center; gap:5px; padding:5px 6px; width:100%}
+  .pod:not(.s0) .ava{width:22px; height:22px; flex:0 0 auto}
+  .pod:not(.s0) .pname{font-size:.76rem}
+  .pod:not(.s0) .pmoney em{font-size:.8rem}
+  .pod:not(.s0) .pmoney .stack{display:none}
+  .pod:not(.s0) > .hole{position:absolute; top:-14px; right:4px; --cw:15px; gap:2px; z-index:3}
+  /* 쇼다운에 앞면이 보일 때는 읽을 수 있게 키워서 명패 위 제자리에 둔다 */
+  .pod:not(.s0) > .hole:has(.pc:not(.back)){position:static; grid-column:1/-1; justify-self:center; --cw:26px}
+  /* 화면 높이를 꽉 채우고 버튼 줄은 맨 아래로 */
+  body{margin:0}
+  .wrap{display:flex; flex-direction:column; align-items:stretch; min-height:calc(100dvh / var(--z,1))}
+  main{flex:1 1 auto; display:flex; flex-direction:column}
+  .rail{flex:1 1 auto; display:flex; flex-direction:column}
+  .felt{flex:1 1 auto; justify-content:space-evenly}
+  .pod:not(.s0) .inbet .stack{zoom:.72}
+  .pod:not(.s0) .bubble{font-size:.68rem; padding:1px 7px}
+  .pod:not(.s0) .betnum{font-size:.72rem}
+  .center{gap:6px}
+  .community{--cw:clamp(30px,9vw,44px)}
+  .pod.s0 .hole{--cw:clamp(38px,11.5vw,50px)}
+  /* 버튼 줄 높이를 늘 같게 — 내 차례에 버튼이 나타나도 화면이 출렁이지 않게 */
+  .actbar{margin-top:6px; gap:6px; min-height:94px; justify-content:flex-end; box-sizing:border-box}
 }
 @media (prefers-reduced-motion:reduce){ *{animation:none!important; transition:none!important} }
 </style>
@@ -1593,7 +1643,21 @@ function render(){
       '<div>테이블 인원<b>'+occupied().length+'명</b></div>';
   }
   renderActions();
+  fitPhone();
 }
+
+/* 휴대폰에서 그래도 화면보다 길면(작은 폰·사파리 주소창) 전체를 살짝 줄여 한 화면에 담는다 */
+function fitPhone(){
+  var w=document.querySelector(".wrap"); if(!w || !w.style || !w.style.removeProperty || !window.getComputedStyle) return;
+  if(window.innerWidth>860){ if(w.style.zoom){ w.style.zoom=""; w.style.removeProperty("--z"); } return; }
+  var cur=parseFloat(w.style.zoom)||1;
+  w.style.zoom=""; w.style.removeProperty("--z");
+  var need=w.scrollHeight+parseFloat(getComputedStyle(w).marginTop||0), have=window.innerHeight;
+  var z=need>have+2 ? Math.max(.78, have/need) : 1;
+  if(z<1 && cur<1 && Math.abs(z-cur)<.015) z=cur;
+  if(z<1){ w.style.zoom=z.toFixed(3); w.style.setProperty("--z", z.toFixed(3)); }
+}
+if(window.addEventListener) window.addEventListener("resize", function(){ fitPhone(); });
 
 /* ═══════════ 조작 ═══════════ */
 function mkBtn(acts,cls,label,key,fn,dis){
@@ -1741,8 +1805,8 @@ function paintSnd(){
   var b=$("sndBtn");
   b.setAttribute("aria-pressed", SND?"true":"false");
   b.innerHTML=(SND
-    ?'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h3l4-4v14l-4-4H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M18 6a8 8 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>소리 켬'
-    :'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h3l4-4v14l-4-4H4z"/><path d="M15 9l6 6M21 9l-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>소리 끔');
+    ?'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h3l4-4v14l-4-4H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M18 6a8 8 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none"/></svg><span class="sndt">소리 켬</span>'
+    :'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h3l4-4v14l-4-4H4z"/><path d="M15 9l6 6M21 9l-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg><span class="sndt">소리 끔</span>');
 }
 $("sndBtn").onclick=function(){
   SND=!SND; ac(); paintSnd();
