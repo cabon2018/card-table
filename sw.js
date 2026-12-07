@@ -1,6 +1,6 @@
 /* 한 번 열면 인터넷 없이도 켜지게 파일을 휴대폰에 저장해 둔다.
    게임 화면(index.html)은 인터넷이 되면 새 버전을 먼저 받고, 안 되면 저장본을 쓴다. */
-var CACHE = "casino-v3";
+var CACHE = "casino-v4";
 var CORE = ["./", "./index.html", "./manifest.webmanifest", "./icons/icon-192.png", "./icons/icon-512.png", "./icons/apple-touch-icon.png"];
 self.addEventListener("install", function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(CORE); }).then(function () { return self.skipWaiting(); }));
