@@ -470,6 +470,25 @@ kbd{font:inherit; font-size:.66rem; font-weight:700; margin-left:7px; padding:0 
   .actbar{margin-top:6px; gap:6px; height:96px; min-height:96px; justify-content:flex-end; box-sizing:border-box; overflow:hidden}
 }
 @media (prefers-reduced-motion:reduce){ *{animation:none!important; transition:none!important} }
+
+/* 설정 창(소리 크기 · 새 게임) */
+.setpop{position:fixed; z-index:40; width:248px; background:var(--panel); border:1px solid var(--line);
+  border-radius:14px; padding:14px; box-shadow:0 18px 40px rgba(0,0,0,.55); transform-origin:top right;
+  animation:spIn .16s cubic-bezier(.2,.8,.2,1)}
+@keyframes spIn{from{opacity:0; transform:scale(.96) translateY(-4px)}to{opacity:1; transform:none}}
+.sp-h{font-size:.7rem; color:var(--muted); letter-spacing:.04em; margin:0 0 8px}
+.sp-h + .sp-new{margin-top:0}
+.sp-vol{display:flex; align-items:center; gap:10px; margin-bottom:16px}
+.sp-vol input{flex:1; min-width:0; accent-color:var(--brass)}
+.sp-vol b{width:36px; text-align:right; font-size:.78rem; font-variant-numeric:tabular-nums}
+.sp-mute{width:34px; height:34px; padding:0; border-radius:999px; display:grid; place-items:center; flex:0 0 auto}
+.sp-mute svg{width:16px; height:16px}
+.sp-new{width:100%; padding:10px 12px; border-radius:10px; font-size:.84rem}
+.sp-new.armed{background:#b8392d; border-color:#b8392d; color:#fff}
+.sp-n{font-size:.7rem; color:var(--muted); margin:8px 0 0; line-height:1.5}
+.ov .ovb{display:flex; gap:8px; justify-content:center}
+.ov .ovb button{flex:1; padding:11px 14px}
+@media (prefers-reduced-motion:reduce){ .setpop{animation:none} }
 </style>
 
 <div class="wrap">
@@ -485,9 +504,20 @@ kbd{font:inherit; font-size:.66rem; font-weight:700; margin-left:7px; padding:0 
       <div>내 칩<b id="m3">3,000</b></div>
       <div>손익<b id="m4">0</b></div>
     </div>
-    <button class="sndb" id="sndBtn" type="button" aria-pressed="true"></button>
+    <button class="sndb" id="sndBtn" type="button" aria-haspopup="true" aria-controls="setPop" aria-expanded="false"></button>
     <button class="sndb appb" id="appBtn" type="button" hidden></button>
   </header>
+  <div class="setpop" id="setPop" role="dialog" aria-label="설정" hidden>
+    <div class="sp-h">소리 크기</div>
+    <div class="sp-vol">
+      <button type="button" class="sp-mute" id="muteB"></button>
+      <input type="range" id="volR" min="0" max="100" step="5" value="60" aria-label="소리 크기">
+      <b id="volV">60%</b>
+    </div>
+    <div class="sp-h">게임</div>
+    <button type="button" class="sp-new" id="newB">새 게임 시작</button>
+    <p class="sp-n">칩 3,000으로 처음부터 다시 합니다. 지금 진행은 지워집니다.</p>
+  </div>
 
   <main>
     <div class="dealer">
@@ -532,7 +562,12 @@ kbd{font:inherit; font-size:.66rem; font-weight:700; margin-left:7px; padding:0 
 "use strict";
 
 /* ═══════════ 소리 (Web Audio 합성) ═══════════ */
-var AC=null, MASTER=null, NB=null, SND=true;
+var AC=null, MASTER=null, NB=null, SND=true, VOL=0.6;
+/* 소리 크기 0~1. 0이면 꺼짐 */
+function setVol(v){
+  VOL=Math.max(0,Math.min(1,v)); SND=VOL>0;
+  if(MASTER) MASTER.gain.value=0.9*VOL;
+}
 function ac(){
   if(AC===false) return null;
   if(typeof HD!=="undefined" && HD.skip) return null;   /* 판 넘기는 중엔 소리 없이 */
@@ -540,7 +575,7 @@ function ac(){
     try{
       var K=window.AudioContext||window.webkitAudioContext;
       if(!K){ AC=false; return null; }
-      AC=new K(); MASTER=AC.createGain(); MASTER.gain.value=0.55; MASTER.connect(AC.destination);
+      AC=new K(); MASTER=AC.createGain(); MASTER.gain.value=0.9*VOL; MASTER.connect(AC.destination);
     }catch(e){ AC=false; return null; }
   }
   if(AC.state==="suspended"){ try{ AC.resume(); }catch(e){} }
@@ -868,14 +903,24 @@ var SAY_GOOD=["좋네요","감사합니다","오늘 좀 되네요"];
 var GEN=0;
 function bumpGen(){ GEN++; }
 function later(fn,ms){ var g=GEN; return setTimeout(function(){ if(g===GEN) fn(); }, pace(ms)); }
-/* 홀덤에서 내가 폴드한 뒤에는 남은 사람들 진행을 빠르게(×0.2),
-   [이 판 넘기기]를 누르면 기다림 없이 끝까지 돌린다 */
+/* 내가 빠진 뒤에는 남은 사람들 진행을 빠르게 한다.
+   홀덤: 폴드하면 ×0.2, [이 판 넘기기]를 누르면 기다림 없이 끝까지.
+   블랙잭: 내 패가 다 끝나면 다른 자리 ×0.25, 딜러는 내 패가 살아 있으면 ×0.6(결과는 보이게) */
 function pace(ms){
-  if(MODE!=="holdem" || typeof HD==="undefined" || !G.S[0]) return ms;
-  if(HD.skip) return 0;
+  if(!G || !G.S || !G.S[0]) return ms;
   var me=G.S[0];
-  if(me.folded && !me.out && (HD.phase==="bet"||HD.phase==="show")) return Math.round(ms*0.2);
-  return ms;
+  if(MODE==="holdem"){
+    if(typeof HD==="undefined") return ms;
+    if(HD.skip) return 0;
+    if(me.folded && !me.out && (HD.phase==="bet"||HD.phase==="show")) return Math.round(ms*0.2);
+    return ms;
+  }
+  if(typeof BJ==="undefined" || (BJ.phase!=="play" && BJ.phase!=="dealer")) return ms;
+  var done=true, live=false;
+  for(var k=0;k<me.hands.length;k++){ var h=me.hands[k]; if(!h.done) done=false; if(!h.bust && !h.surr) live=true; }
+  if(!done) return ms;
+  if(BJ.phase==="dealer" && live) return Math.round(ms*0.6);
+  return Math.round(ms*0.25);
 }
 
 function $(id){ return document.getElementById(id); }
@@ -1202,9 +1247,10 @@ function hFinish(){
   HD.phase="done";
   if(HD.skip){                       /* 넘긴 판: 결과 기다리지 않고 바로 다음 핸드 */
     HD.skip=false;
-    if(G.S[0].chips>0){ render(); later(hStart, 120); return; }
+    if(G.S[0].chips>0){ render(); saveGame(); later(hStart, 120); return; }
   }
   render();
+  saveGame();
   if(G.S[0].chips<=0) later(hBust, 1700);
 }
 function hBust(){
@@ -1214,7 +1260,7 @@ function hBust(){
     won(G.S[0].chips-G.buyin)+".", "3,000 다시 사기", function(){
       G.S[0].chips+=START; G.buyin+=START;
       log("3,000을 추가로 구매했습니다","hi");
-      SFX.chips(6); hStart();
+      SFX.chips(6); saveGame(); hStart();
     });
 }
 function popPot(){
@@ -1280,6 +1326,9 @@ function bjNewRound(){
     s.folded=s.out;
     if(!s.out && !s.human){ s.bet=bjAiBet(s); s.played++; }
   });
+  /* 지난 라운드와 같은 금액을 미리 올려 둔다 → Space 한 번으로 바로 딜 */
+  var me0=G.S[0];
+  if(!me0.out && G.lastBet>=BJ.minBet) me0.bet=Math.min(G.lastBet, me0.chips);
   dealerSay("베팅하세요");
   render();
 }
@@ -1293,7 +1342,7 @@ function bjPlaceMyBet(amt){
 function bjDeal(){
   var me=G.S[0];
   if(me.bet<BJ.minBet) return;
-  me.played++;
+  me.played++; G.lastBet=me.bet;
   BJ.phase="deal";
   var seats=BJ_ORDER.filter(function(i){ return !G.S[i].out && G.S[i].bet>0; });
   seats.forEach(function(i){
@@ -1387,6 +1436,8 @@ function bjPlay(i){
 }
 
 function bjCanDouble(s,h){ return h.cards.length===2 && !h.dbl && s.chips>=h.bet && !(h.split&&h.aces); }
+/* 서렌더(레이트): 첫 두 장에서만, 스플릿 안 한 패. 베팅 절반을 돌려받고 그 판은 포기 */
+function bjCanSurr(s,h){ return s.hands.length===1 && h.cards.length===2 && !h.split && !h.dbl; }
 function bjCanSplit(s,h){
   return h.cards.length===2 && s.hands.length<4 && s.chips>=h.bet &&
     cardVal(h.cards[0])===cardVal(h.cards[1]);
@@ -1395,6 +1446,11 @@ function bjCanSplit(s,h){
 function bsAct(s,h,upVal){
   var canD=bjCanDouble(s,h), canSp=bjCanSplit(s,h);
   var v=bjVal(h.cards), t=v.t, soft=v.soft, n=h.cards.length;
+  /* 서렌더 기본 전략(6덱 S17): 하드 16 vs 9·10·A, 하드 15 vs 10. 8·8은 스플릿 */
+  if(bjCanSurr(s,h) && !soft && !(canSp && cardVal(h.cards[0])===8)){
+    if(t===16 && upVal>=9) return "R";
+    if(t===15 && upVal===10) return "R";
+  }
   if(canSp && n===2){
     var a=cardVal(h.cards[0]);
     if(a===11) return "P";
@@ -1432,6 +1488,7 @@ function bjAiMove(i){
   var s=G.S[i], h=s.hands[s.hi];
   var up=cardVal(BJ.dealer[0]);
   var a=bsAct(s,h,up);
+  if(a==="R") return bjAct(i,"surrender");
   if(a==="P") return bjAct(i,"split");
   if(a==="D") return bjAct(i,"double");
   if(a==="H") return bjAct(i,"hit");
@@ -1440,7 +1497,8 @@ function bjAiMove(i){
 
 function bjAct(i,kind){
   var s=G.S[i], h=s.hands[s.hi];
-  if(!h || h.done) return bjNextTurn();
+  if(BJ.phase!=="play" || BJ.active!==i) return;          /* 두 번 눌러도 차례가 건너뛰지 않게 */
+  if(!h || h.done) return s.human ? undefined : bjNextTurn();
   if(kind==="hit"){
     h.cards.push(bjDraw()); SFX.slide(0);
     var v=bjVal(h.cards);
@@ -1468,6 +1526,15 @@ function bjAct(i,kind){
     log(s.name+" · 더블다운 → "+v2.t, s.human?"hi":"");
     render();
     return later(bjNextStep.bind(null,i), 620);
+  }
+  if(kind==="surrender"){
+    if(!bjCanSurr(s,h)) return;
+    var back=Math.floor(h.bet/2);
+    s.chips+=back; h.back=back; h.surr=true; h.done=true;
+    s.msg="서렌더"; s.msgKind="fold"; SFX.fold();
+    log(s.name+" · 서렌더 (절반 "+won(back)+" 돌려받음)", s.human?"hi":"");
+    render();
+    return later(bjNextStep.bind(null,i), 480);
   }
   if(kind==="split"){
     if(!bjCanSplit(s,h)) return;
@@ -1503,7 +1570,7 @@ function bjDealerTurn(){
   /* 살아 있는 패가 없으면 딜러는 더 뽑지 않음 */
   var anyLive=false;
   BJ.order.forEach(function(i){
-    G.S[i].hands.forEach(function(h){ if(!h.bust) anyLive=true; });
+    G.S[i].hands.forEach(function(h){ if(!h.bust && !h.surr) anyLive=true; });
   });
   function step(){
     var v=bjVal(BJ.dealer);
@@ -1533,6 +1600,7 @@ function bjSettle(){
     }
     s.hands.forEach(function(h){
       var v=bjVal(h.cards), pbj=isBJ(h);
+      if(h.surr){ net-=h.bet-h.back; parts.push("서렌더 -"+won(h.bet-h.back)); return; }
       if(h.bust){ net-=h.bet; parts.push("버스트 -"+won(h.bet)); return; }
       if(pbj && !dbj){ var pay=Math.floor(h.bet*1.5); s.chips+=h.bet+pay; net+=pay; parts.push("블랙잭 +"+won(pay)); return; }
       if(pbj && dbj){ s.chips+=h.bet; parts.push("푸시"); return; }
@@ -1559,6 +1627,7 @@ function bjSettle(){
   });
   BJ.phase="done";
   render();
+  saveGame();
   if(G.S[0].chips<BJ.minBet) later(bjBust, 1600);
 }
 
@@ -1569,7 +1638,7 @@ function bjBust(){
     won(G.S[0].chips-G.buyin)+".", "3,000 다시 사기", function(){
       G.S[0].chips+=START; G.buyin+=START;
       log("3,000을 추가로 구매했습니다","hi");
-      SFX.chips(6); bjNewRound();
+      SFX.chips(6); saveGame(); bjNewRound();
     });
 }
 
@@ -1843,28 +1912,36 @@ function bjActions(acts,quick,me){
       acts.appendChild(b);
     });
     mkBtn(acts,"chipb","지우기","",function(){ me.bet=0; render(); }, me.bet===0);
+    mkBtn(acts,"chipb","×2","",function(){ me.bet=Math.min(me.chips, me.bet*2); SFX.chips(3); render(); }, me.bet===0||me.bet>=me.chips);
     mkBtn(acts,"chipb","올인","",function(){ me.bet=me.chips; SFX.chips(4); render(); });
     mkBtn(acts,"b-raise","딜 "+(me.bet>0?won(me.bet):""),"Space",function(){ bjDeal(); }, me.bet<BJ.minBet);
     return;
   }
   if(BJ.phase==="ins" && BJ.insPhase){
     var half=Math.floor(me.hands[0].bet/2);
-    mkBtn(acts,"b-raise","인슈어런스 "+won(half),"Q",function(){ bjTakeIns(true); }, me.chips<half);
+    /* 내가 블랙잭이면 인슈어런스 = 이븐 머니(딜러 패와 상관없이 베팅만큼 확정으로 받음) */
+    var even=isBJ(me.hands[0]);
+    mkBtn(acts,"b-raise",even?"이븐 머니":"인슈어런스 "+won(half),"Q",function(){ bjTakeIns(true); }, me.chips<half);
     mkBtn(acts,"b-call","안 받기","W",function(){ bjTakeIns(false); });
     return;
   }
-  if(BJ.phase==="play" && BJ.active===0){
+  if(BJ.phase==="play" && BJ.active===0 && me.hands[me.hi] && !me.hands[me.hi].done){
     var h=me.hands[me.hi];
     mkBtn(acts,"b-call","히트","Q",function(){ bjAct(0,"hit"); });
     mkBtn(acts,"b-raise","스탠드","W",function(){ bjAct(0,"stand"); });
     mkBtn(acts,"chipb","더블","E",function(){ bjAct(0,"double"); }, !bjCanDouble(me,h));
     mkBtn(acts,"chipb","스플릿","R",function(){ bjAct(0,"split"); }, !bjCanSplit(me,h));
+    mkBtn(acts,"chipb","서렌더","T",function(){ bjAct(0,"surrender"); }, !bjCanSurr(me,h));
     return;
   }
   if(BJ.phase==="done"){
     var nb=mkBtn(acts,"b-next","다음 라운드","Space",function(){ bjNewRound(); });
     nb.focus({preventScroll:true});
     return;
+  }
+  var myDone=me.hands.length>0 && me.hands.every(function(h){ return h.done; });
+  if(myDone && (BJ.phase==="play"||BJ.phase==="dealer")){
+    waitMsg(acts, BJ.phase==="dealer"?"딜러 차례":"내 차례 끝 · 빠르게 진행 중"); return;
   }
   waitMsg(acts, BJ.phase==="dealer"?"딜러 차례":(BJ.phase==="settle"?"정산 중":
     (me.out?"칩이 부족해 이번 라운드는 쉽니다":"다른 자리 차례입니다")));
@@ -1878,9 +1955,9 @@ var RULES={
     '레이즈한 상대는 강하다고 보정하고, 내가 자주 접으면 블러프를 늘립니다.</div>'+
     '<div style="margin-top:10px"><b>단축키</b> · Q 폴드 · W 체크·콜 · E 벳·레이즈 · R 올인 · Space 다음 핸드·폴드한 판 넘기기</div>',
   bj:'<b>블랙잭</b> · 6덱 슈, 딜러는 17에서 멈춥니다(S17). 블랙잭 3:2, 더블·스플릿(4패까지)·'+
-    '스플릿 후 더블 가능, 에이스 스플릿은 한 장만. 딜러가 A를 보이면 인슈어런스를 물어봅니다.'+
-    '<div style="margin-top:10px"><b>상대</b> · 기본 전략표(6덱 S17 DAS)대로 플레이합니다. 인슈어런스는 받지 않습니다.</div>'+
-    '<div style="margin-top:10px"><b>단축키</b> · Q 히트 · W 스탠드 · E 더블 · R 스플릿 · Space 딜·다음</div>'
+    '스플릿 후 더블 가능, 에이스 스플릿은 한 장만. 첫 두 장에서 서렌더(절반 돌려받기) 가능. 딜러가 A를 보이면 인슈어런스(내가 블랙잭이면 이븐 머니)를 물어봅니다. 지난 베팅 금액이 미리 올라가 있습니다.'+
+    '<div style="margin-top:10px"><b>상대</b> · 기본 전략표(6덱 S17 DAS, 서렌더 포함)대로 플레이합니다. 인슈어런스는 받지 않습니다.</div>'+
+    '<div style="margin-top:10px"><b>단축키</b> · Q 히트 · W 스탠드 · E 더블 · R 스플릿 · T 서렌더 · Space 딜·다음</div>'
 };
 function paintRules(){
   var rp=$("rulesPanel");            /* 규칙 패널도 없앴다 */
@@ -1907,18 +1984,218 @@ $("tabs").onclick=function(e){
   SFX.click(); setMode(b.getAttribute("data-mode"));
 };
 
-function paintSnd(){
-  var b=$("sndBtn");
-  b.setAttribute("aria-pressed", SND?"true":"false");
-  b.innerHTML=(SND
-    ?'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h3l4-4v14l-4-4H4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.8" fill="none"/><path d="M18 6a8 8 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none"/></svg><span class="sndt">소리 켬</span>'
-    :'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9h3l4-4v14l-4-4H4z"/><path d="M15 9l6 6M21 9l-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg><span class="sndt">소리 끔</span>');
+/* ═══════════ 설정 창: 소리 크기 · 새 게임 ═══════════ */
+var ICON_SPK='<path d="M4 9h3l4-4v14l-4-4H4z"/>';
+function sndIcon(){
+  if(!SND) return '<svg viewBox="0 0 24 24" fill="currentColor">'+ICON_SPK+'<path d="M15 9l6 6M21 9l-6 6" stroke="currentColor" stroke-width="1.8" fill="none"/></svg>';
+  return '<svg viewBox="0 0 24 24" fill="currentColor">'+ICON_SPK+
+    '<path d="M15.5 8.5a5 5 0 0 1 0 7" stroke="currentColor" stroke-width="1.8" fill="none"/>'+
+    (VOL>0.5?'<path d="M18 6a8 8 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none"/>':'')+'</svg>';
 }
-$("sndBtn").onclick=function(){
-  SND=!SND; ac(); paintSnd();
-  if(SND) SFX.chips(2);
+function paintSnd(){
+  var b=$("sndBtn"), pct=Math.round(VOL*100);
+  b.setAttribute("aria-expanded", $("setPop").hidden?"false":"true");
+  b.setAttribute("aria-label","설정 · 소리 "+pct+"%");
+  b.innerHTML=sndIcon()+'<span class="sndt">'+(SND?"소리 "+pct+"%":"소리 끔")+'</span>';
+  var r=$("volR"); if(r && document.activeElement!==r) r.value=pct;
+  $("volV").textContent=SND?pct+"%":"끔";
+  $("muteB").innerHTML=sndIcon();
+  $("muteB").setAttribute("aria-label",SND?"소리 끄기":"소리 켜기");
+}
+var lastVol=0.6;
+/* 테이블 위에 확실히 뜨도록 body 바로 아래로 옮긴다(휴대폰 확대·쌓임 순서 영향 없음) */
+if($("setPop").parentNode!==document.body && document.body.appendChild) document.body.appendChild($("setPop"));
+function popOpen(on){
+  var pop=$("setPop"), btn=$("sndBtn");
+  pop.hidden=!on;
+  if(on){
+    var r=btn.getBoundingClientRect();
+    pop.style.top=Math.round(r.bottom+8)+"px";
+    pop.style.right=Math.max(8, Math.round(window.innerWidth-r.right))+"px";
+    newArm(false);
+  }
+  paintSnd();
+}
+$("sndBtn").onclick=function(e){ e.stopPropagation(); ac(); popOpen($("setPop").hidden); };
+$("volR").oninput=function(){
+  var v=parseInt(this.value,10)/100;
+  setVol(v); if(v>0) lastVol=v; paintSnd();
 };
+$("volR").onchange=function(){ ac(); if(SND) SFX.chips(2); savePrefs(); };
+$("muteB").onclick=function(){
+  ac();
+  if(SND){ lastVol=VOL; setVol(0); } else { setVol(lastVol||0.6); SFX.chips(2); }
+  paintSnd(); savePrefs();
+};
+var newT=0;
+function newArm(on){
+  var b=$("newB");
+  clearTimeout(newT);
+  b.classList.toggle("armed",on);
+  b.textContent=on?"한 번 더 누르면 처음부터":"새 게임 시작";
+  if(on) newT=setTimeout(function(){ newArm(false); }, 3500);
+}
+$("newB").onclick=function(){
+  if(!this.classList.contains("armed")){ SFX.click(); newArm(true); return; }
+  newArm(false); popOpen(false); newGame();
+};
+document.addEventListener("click",function(e){
+  var pop=$("setPop");
+  if(!pop.hidden && !pop.contains(e.target) && e.target!==$("sndBtn")) popOpen(false);
+});
+document.addEventListener("keydown",function(e){
+  if(e.key==="Escape" && !$("setPop").hidden){ popOpen(false); $("sndBtn").focus(); }
+});
+if(window.addEventListener) window.addEventListener("resize",function(){ if(!$("setPop").hidden) popOpen(true); });
 
+/* ═══════════ 저장 · 이어하기 ═══════════
+   판이 끝날 때마다 저장한다(판 중간에 닫으면 그 판 시작 전으로 이어짐).
+   웹앱·브라우저: 기기 안(localStorage). Claude 링크·맥 앱: 내 Claude 계정(나만 보는 칸)에도 같이 */
+var SAVE_KEY="casino-save-v1", PREF_KEY="casino-pref-v1";
+function lsGet(k){ try{ var v=window.localStorage&&localStorage.getItem(k); return v?JSON.parse(v):null; }catch(e){ return null; } }
+function lsSet(k,v){ try{ if(window.localStorage) localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+function lsDel(k){ try{ if(window.localStorage) localStorage.removeItem(k); }catch(e){} }
+function savePrefs(){ lsSet(PREF_KEY,{vol:VOL}); }
+
+var CLOUD={db:null, uid:null, busy:false, next:null};
+function cloudDoc(){ return CLOUD.db&&CLOUD.uid ? CLOUD.db.doc("data/users/"+CLOUD.uid+"/save") : null; }
+function cloudInit(){
+  if(!window.claude || typeof window.claude.use!=="function") return Promise.resolve(false);
+  var to=new Promise(function(r){ setTimeout(function(){ r(null); }, 4000); });
+  return Promise.race([Promise.all([window.claude.use("db"), window.claude.use("user")]), to]).then(function(x){
+    if(!x||!x[0]||!x[1]) return false;
+    CLOUD.db=x[0];
+    return Promise.resolve(x[1].id()).then(function(id){ CLOUD.uid=id||null; return !!CLOUD.uid; });
+  }).catch(function(){ return false; });
+}
+function cloudLoad(){
+  var d=cloudDoc(); if(!d) return Promise.resolve(null);
+  var to=new Promise(function(r){ setTimeout(function(){ r(null); }, 5000); });
+  return Promise.race([d.get().then(function(sn){ return sn&&sn.exists ? sn.data() : null; }), to]).catch(function(){ return null; });
+}
+/* 한 번에 하나씩만 쓰고, 쓰는 중에 또 저장하면 마지막 것만 이어서 쓴다 */
+function cloudSave(data){
+  var d=cloudDoc(); if(!d) return;
+  if(CLOUD.busy){ CLOUD.next=data; return; }
+  CLOUD.busy=true;
+  var job=data ? d.set(data) : d.delete();
+  job.catch(function(){}).then(function(){
+    CLOUD.busy=false;
+    if(CLOUD.next!==null){ var n=CLOUD.next; CLOUD.next=null; cloudSave(n); }
+  });
+}
+function snapshot(){
+  return {v:1, at:Date.now(), chips:G.S[0].chips, buyin:G.buyin, stats:G.stats, hs:G.hs,
+    mode:MODE, lastBet:G.lastBet||0, hand:HD.handNo, round:BJ.round,
+    seats:G.S.slice(1).map(function(s){ return s.occ ? {n:s.name, c:s.chips} : null; })};
+}
+function saveGame(){
+  if(!G.S[0].occ) return;
+  var d=snapshot();
+  lsSet(SAVE_KEY,d); cloudSave(d);
+}
+function validSave(d){ return d && d.v===1 && typeof d.chips==="number" && d.chips>=0; }
+
+function restoreSeat(i,info){
+  var p=null;
+  for(var k=0;k<PEOPLE.length;k++) if(PEOPLE[k].n===info.n){ p=PEOPLE[k]; break; }
+  if(!p || !(info.c>0)) return false;
+  var s=G.S[i];
+  s.occ=true; s.human=false; s.name=p.n; s.style=p.s; s.av=p.av;
+  s.agg=p.agg; s.bluff=p.bluff; s.mg=p.mg;
+  s.chips=Math.round(info.c); s.out=false; s.folded=true; s.played=0; s.msg=""; s.msgKind="";
+  return true;
+}
+
+function overlay2(title,body,b1,f1,b2,f2){
+  var ov=document.createElement("div");
+  ov.className="ov";
+  ov.innerHTML='<div class="box"><h3></h3><p></p><div class="ovb"><button class="b-raise" type="button"></button><button class="chipb" type="button"></button></div></div>';
+  ov.querySelector("h3").textContent=title;
+  ov.querySelector("p").textContent=body;
+  var bs=ov.querySelectorAll("button");
+  bs[0].textContent=b1; bs[1].textContent=b2;
+  bs[0].onclick=function(){ ov.remove(); SFX.click(); f1(); };
+  bs[1].onclick=function(){ ov.remove(); SFX.click(); f2(); };
+  document.body.appendChild(ov);
+  bs[0].focus();
+}
+function agoTxt(t){
+  var m=Math.round((Date.now()-t)/60000);
+  if(!(m>=0)) return "";
+  if(m<1) return "방금 전";
+  if(m<60) return m+"분 전";
+  if(m<60*24) return Math.round(m/60)+"시간 전";
+  return Math.round(m/1440)+"일 전";
+}
+function askContinue(sv){
+  var pl=sv.chips-(sv.buyin||START);
+  overlay2("이어서 할까요?",
+    "지난번 게임: 칩 "+won(sv.chips)+" · 손익 "+(pl>0?"+":"")+won(pl)+
+    " · "+(sv.mode==="bj"?"블랙잭":"홀덤")+(sv.at?" · "+agoTxt(sv.at):""),
+    "이어하기", function(){ startGame(sv); },
+    "새로 시작", function(){ newGame(); });
+}
+
+/* 처음부터: 칩 3,000, 기록 0, 자리도 새로 */
+function newGame(){
+  bumpGen();
+  Array.prototype.forEach.call(document.querySelectorAll(".ov"),function(o){ o.remove(); });
+  for(var i=0;i<SEATS;i++) G.S[i]=emptySeat(i);
+  G.stats={hands:0,won:0,best:null,bjRounds:0,bjWon:0}; G.hs={acts:0,folds:0};
+  G.lastBet=0; HD.handNo=0; HD.button=0; HD.phase="idle"; BJ.round=0; BJ.shoe=[];
+  lsDel(SAVE_KEY); cloudSave(null);
+  startGame({mode:MODE, fresh:true});
+  saveGame();
+}
+
+/* ═══════════ 시작 ═══════════ */
+function startGame(d){
+  d=d||{};
+  G.S[0].occ=true; G.S[0].human=true; G.S[0].name="나";
+  G.S[0].chips=(d.chips>0)?Math.round(d.chips):START;
+  G.buyin=d.buyin||START;
+  if(d.stats) G.stats=d.stats;
+  if(d.hs) G.hs=d.hs;
+  G.lastBet=d.lastBet||0;
+  if(d.hand) HD.handNo=d.hand;
+  if(d.round) BJ.round=d.round;
+  var got=0;
+  if(d.seats) d.seats.forEach(function(x,k){ if(x && k+1<SEATS && restoreSeat(k+1,x)) got++; });
+  if(!got){
+    var want=3+Math.floor(Math.random()*3);
+    for(var i=1;i<=want;i++) seatPerson(i);
+  }
+  log(d.fresh?"새 게임을 시작했습니다 · 칩 "+won(G.S[0].chips):"테이블에 앉았습니다 · 칩 "+won(G.S[0].chips),"hi");
+  if(d.fresh) dealerSay("새 게임입니다");
+  MODE=d.mode==="bj"?"bj":"holdem";
+  Array.prototype.forEach.call($("tabs").children,function(b){
+    b.className = b.getAttribute("data-mode")===MODE ? "on" : "";
+  });
+  paintRules();
+  if(MODE==="bj"){ bjShoe(); bjNewRound(); } else hStart();
+}
+function boot(hot){
+  hot=hot||{};
+  $("dAva").innerHTML=avatar(DEALER_AV);
+  var pf=lsGet(PREF_KEY);
+  if(pf && typeof pf.vol==="number"){ setVol(pf.vol); if(pf.vol>0) lastVol=pf.vol; }
+  paintSnd(); paintRules();
+  if(hot.chips) return startGame(hot);          /* 코드만 바뀌어 다시 그린 경우: 묻지 않고 그대로 */
+  var local=lsGet(SAVE_KEY);
+  var hasCloud=window.claude && typeof window.claude.use==="function";
+  if(!hasCloud){ return validSave(local) ? askContinue(local) : startGame({}); }
+  dealerSay("자리 준비 중입니다");
+  cloudInit().then(function(ok){ return ok ? cloudLoad() : null; }).then(function(remote){
+    var sv=null;
+    if(validSave(local)) sv=local;
+    if(validSave(remote) && (!sv || (remote.at||0)>(sv.at||0))) sv=remote;
+    if(sv) askContinue(sv); else startGame({});
+  });
+}
+if(window.claude&&window.claude.hot&&window.claude.hot.snapshot){
+  window.claude.hot.snapshot(function(){ return snapshot(); });
+}
 /* 단축키: 왼손 자리 Q W E R + Space.
    e.code(물리 키)로 읽어서 한글 입력 상태(ㅂㅈㄷㄱ)에서도 같은 키로 동작한다.
    ⌘R·Ctrl+R(새로고침) 같은 조합키는 무시 — 실수로 올인되지 않게. */
@@ -1933,7 +2210,7 @@ if(window.addEventListener) window.addEventListener("resize", fitSeats);
 if(window.ResizeObserver){ var feltEl=document.querySelector(".felt"); if(feltEl) new ResizeObserver(fitSeats).observe(feltEl); }
 fitSeats();
 
-var KEYS={KeyQ:"q", KeyW:"w", KeyE:"e", KeyR:"r", Space:"space", Enter:"space", NumpadEnter:"space"};
+var KEYS={KeyQ:"q", KeyW:"w", KeyE:"e", KeyR:"r", KeyT:"t", Space:"space", Enter:"space", NumpadEnter:"space"};
 document.addEventListener("keydown",function(e){
   if(e.metaKey||e.ctrlKey||e.altKey||e.repeat) return;
   var t=e.target;
@@ -1945,31 +2222,6 @@ document.addEventListener("keydown",function(e){
   e.preventDefault(); b.click();
 });
 
-/* ═══════════ 시작 ═══════════ */
-function boot(d){
-  d=d||{};
-  $("dAva").innerHTML=avatar(DEALER_AV);
-  paintSnd(); paintRules();
-  G.S[0].occ=true; G.S[0].human=true; G.S[0].name="나";
-  G.S[0].chips=(d.chips&&d.chips>0)?d.chips:START;
-  G.buyin=d.buyin||START;
-  if(d.stats) G.stats=d.stats;
-  if(d.hs) G.hs=d.hs;
-  var want=3+Math.floor(Math.random()*3);
-  for(var i=1;i<=want;i++) seatPerson(i);
-  log("테이블에 앉았습니다 · 칩 "+won(G.S[0].chips),"hi");
-  MODE=d.mode==="bj"?"bj":"holdem";
-  Array.prototype.forEach.call($("tabs").children,function(b){
-    b.className = b.getAttribute("data-mode")===MODE ? "on" : "";
-  });
-  paintRules();
-  if(MODE==="bj"){ bjShoe(); bjNewRound(); } else hStart();
-}
-if(window.claude&&window.claude.hot&&window.claude.hot.snapshot){
-  window.claude.hot.snapshot(function(){
-    return {chips:G.S[0].chips, buyin:G.buyin, stats:G.stats, hs:G.hs, mode:MODE};
-  });
-}
 /*ICON-START*/
 /* 앱 아이콘: 초록 펠트 위에 스페이드 A·하트 A 두 장과 칩 하나.
    rounded=true면 맥 독 모양(둥근 사각형 + 바깥 여백), false면 꽉 찬 사각형(아이폰이 알아서 둥글게 깎음) */
