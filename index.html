@@ -46,8 +46,10 @@ h1{font-family:var(--serif); font-weight:400; font-size:clamp(1.3rem,3.4vw,1.9re
 .tabs{display:flex; gap:4px; background:var(--panel); border:1px solid var(--line); border-radius:999px; padding:3px}
 .tabs button{border:0; background:transparent; color:var(--muted); padding:7px 15px; border-radius:999px; font-size:.84rem}
 .tabs button.on{background:var(--brass); color:#15100a}
+/* 공용 hover(어두운 배경)가 밝은 단추를 덮어 글자가 안 보이던 것을 막는다 */
+.tabs button.on:hover:not(:disabled){background:#e6b85e; border-color:transparent}
 .meta{display:flex; gap:14px; margin-left:auto; flex-wrap:wrap; align-items:flex-end}
-.meta div{font-size:.66rem; color:var(--muted); text-transform:uppercase; letter-spacing:.09em}
+.meta div{font-size:.7rem; color:var(--muted); text-transform:uppercase; letter-spacing:.09em}
 .meta b{display:block; font-size:.95rem; color:var(--ink); font-variant-numeric:tabular-nums; letter-spacing:0; text-transform:none; font-weight:600}
 .meta b.up{color:var(--win)} .meta b.dn{color:var(--danger)}
 .sndb{padding:8px 12px; font-size:.76rem; border-radius:999px; display:inline-flex; align-items:center; gap:6px}
@@ -128,7 +130,7 @@ h1{font-family:var(--serif); font-weight:400; font-size:clamp(1.3rem,3.4vw,1.9re
 .pod.lost .who{border-color:#52302c}
 .pod.folded .who{opacity:.45}
 .pod.empty{z-index:1}
-.seatopen{font-size:.66rem; color:rgba(255,255,255,.28); border:1px dashed rgba(255,255,255,.18);
+.seatopen{font-size:.7rem; color:rgba(255,255,255,.55); border:1px dashed rgba(255,255,255,.18);
   border-radius:11px; padding:9px 12px; letter-spacing:.06em}
 .ava{width:34px; height:34px; border-radius:50%; flex:0 0 auto; overflow:hidden; box-shadow:0 0 0 1px rgba(255,255,255,.18)}
 .pod.s0 .ava{width:42px; height:42px}
@@ -238,6 +240,7 @@ button:focus-visible{outline:2px solid var(--brass); outline-offset:2px}
 .b-allin{background:#8f2a22; color:#fff1ee; border-color:#b8392d}
 .b-allin:hover:not(:disabled){background:#a8342a}
 .b-next{background:var(--win); color:#06281a; border-color:var(--win); flex:1 1 100%}
+.b-next:hover:not(:disabled){background:#8af0bb; border-color:#8af0bb}
 .chipb{padding:7px 11px; font-size:.78rem; border-radius:999px}
 .betchip{padding:0; border:0; background:none; width:40px; height:40px; position:relative}
 .betchip .col{--s:40px}
@@ -342,7 +345,7 @@ kbd{font:inherit; font-size:.66rem; font-weight:700; margin-left:7px; padding:0 
   .quick input[type=range]{flex:1 1 50px}
   .quick .chipb{padding:7px 9px; flex:0 0 auto}
   .amt{min-width:0; font-size:1.1rem}
-  .seatopen{padding:6px 8px; font-size:.6rem}
+  .seatopen{padding:6px 8px; font-size:.68rem}
 }
 @media (prefers-reduced-motion:reduce){ *{animation:none!important; transition:none!important} }
 </style>
