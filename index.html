@@ -535,6 +535,7 @@ kbd{font:inherit; font-size:.66rem; font-weight:700; margin-left:7px; padding:0 
 var AC=null, MASTER=null, NB=null, SND=true;
 function ac(){
   if(AC===false) return null;
+  if(typeof HD!=="undefined" && HD.skip) return null;   /* 판 넘기는 중엔 소리 없이 */
   if(!AC){
     try{
       var K=window.AudioContext||window.webkitAudioContext;
@@ -866,7 +867,16 @@ var SAY_GOOD=["좋네요","감사합니다","오늘 좀 되네요"];
    다음 핸드에 끼어들어 팟을 날리거나 보드를 더 깔던 문제를 막는다 */
 var GEN=0;
 function bumpGen(){ GEN++; }
-function later(fn,ms){ var g=GEN; return setTimeout(function(){ if(g===GEN) fn(); }, ms); }
+function later(fn,ms){ var g=GEN; return setTimeout(function(){ if(g===GEN) fn(); }, pace(ms)); }
+/* 홀덤에서 내가 폴드한 뒤에는 남은 사람들 진행을 빠르게(×0.2),
+   [이 판 넘기기]를 누르면 기다림 없이 끝까지 돌린다 */
+function pace(ms){
+  if(MODE!=="holdem" || typeof HD==="undefined" || !G.S[0]) return ms;
+  if(HD.skip) return 0;
+  var me=G.S[0];
+  if(me.folded && !me.out && (HD.phase==="bet"||HD.phase==="show")) return Math.round(ms*0.2);
+  return ms;
+}
 
 function $(id){ return document.getElementById(id); }
 function won(n){ return Math.round(n).toLocaleString("ko-KR"); }
@@ -965,7 +975,7 @@ function hStart(){
   if(!G.S[0].occ || G.S[0].chips<=0) return hBust();
   if(live.length<2){ later(hStart, 700); return; }
 
-  bumpGen();
+  bumpGen(); HD.skip=false;
   HD.handNo++; G.stats.hands++;
   HD.deck=freshDeck(); HD.board=[]; HD.commShown=0; HD.street=0;
   HD.currentBet=0; HD.minRaise=BB; HD.winners=[]; HD.phase="bet"; HD.active=-1;
@@ -1058,6 +1068,7 @@ function hAct(i,kind,amount){
   }
   s.msg=label; s.msgKind=mk;
   log(s.name+" · "+label, s.human?"hi":"");
+  if(s.human){ HD.active=-1; render(); }   /* 내 행동 직후 버튼 줄을 바로 바꾼다(폴드 → 넘기기 버튼) */
   hAfter(i);
 }
 
@@ -1189,6 +1200,10 @@ function hShowdown(){
 
 function hFinish(){
   HD.phase="done";
+  if(HD.skip){                       /* 넘긴 판: 결과 기다리지 않고 바로 다음 핸드 */
+    HD.skip=false;
+    if(G.S[0].chips>0){ render(); later(hStart, 120); return; }
+  }
   render();
   if(G.S[0].chips<=0) later(hBust, 1700);
 }
@@ -1206,6 +1221,14 @@ function popPot(){
   var pb=document.querySelector(".potbox");
   if(!pb) return;
   pb.classList.remove("pop"); void pb.offsetWidth; pb.classList.add("pop");
+}
+
+function hSkip(){
+  var me=G.S[0];
+  if(MODE!=="holdem" || !me.folded || HD.phase==="done" || HD.phase==="over" || HD.skip) return;
+  HD.skip=true;
+  log("폴드한 핸드를 넘겼습니다");
+  render();   /* 이미 걸린 예약 하나만 지나면 그 뒤로는 기다림 0 */
 }
 
 /* ═══════════ 블랙잭 ═══════════ */
@@ -1764,6 +1787,12 @@ function hActions(acts,quick,me){
     nb.focus({preventScroll:true});
     return;
   }
+  if(me.folded && !me.out && (HD.phase==="bet"||HD.phase==="show")){
+    quick.hidden=true;
+    waitMsg(acts, HD.skip?"넘기는 중…":"폴드 · 빠르게 진행 중");
+    if(!HD.skip) mkBtn(acts,"b-next","이 판 넘기기","Space",function(){ hSkip(); });
+    return;
+  }
   if(HD.phase!=="bet"||HD.active!==0||me.folded||me.allIn){
     quick.hidden=true;
     waitMsg(acts, HD.phase==="show"?"쇼다운 진행 중":
@@ -1847,7 +1876,7 @@ var RULES={
     '칩이 떨어지면 3,000을 다시 살 수 있습니다.'+
     '<div style="margin-top:10px"><b>상대</b> · 매 결정마다 가상 런아웃을 수백 번 돌려 실제 승률을 구하고 팟 오즈와 비교합니다. '+
     '레이즈한 상대는 강하다고 보정하고, 내가 자주 접으면 블러프를 늘립니다.</div>'+
-    '<div style="margin-top:10px"><b>단축키</b> · Q 폴드 · W 체크·콜 · E 벳·레이즈 · R 올인 · Space 다음 핸드</div>',
+    '<div style="margin-top:10px"><b>단축키</b> · Q 폴드 · W 체크·콜 · E 벳·레이즈 · R 올인 · Space 다음 핸드·폴드한 판 넘기기</div>',
   bj:'<b>블랙잭</b> · 6덱 슈, 딜러는 17에서 멈춥니다(S17). 블랙잭 3:2, 더블·스플릿(4패까지)·'+
     '스플릿 후 더블 가능, 에이스 스플릿은 한 장만. 딜러가 A를 보이면 인슈어런스를 물어봅니다.'+
     '<div style="margin-top:10px"><b>상대</b> · 기본 전략표(6덱 S17 DAS)대로 플레이합니다. 인슈어런스는 받지 않습니다.</div>'+
